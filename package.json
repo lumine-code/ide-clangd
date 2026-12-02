@@ -201,13 +201,5 @@
       },
       "default": []
     }
-  },
-  "overrides": {
-    "eslint@^10.16.0": {
-      "minimatch": "11.0.10"
-    },
-    "@eslint/config-array@0.23.5": {
-      "minimatch": "11.0.10"
-    }
   }
 }
