@@ -4,10 +4,6 @@ const path = require("path");
 const { findOnPath } = require("./helpers/server-resolver");
 const { LiveLspClient, fileUri } = require("./helpers/live-lsp-client");
 
-const executable = process.env.CLANGD_PATH || findOnPath("clangd");
-if (process.env.REQUIRE_CLANGD && !executable)
-  throw new Error("CLANGD_PATH is required for the live server suite.");
-const liveSuite = executable ? describe : xdescribe;
 const position = (text, token, occurrence = 0) => {
   let index = -1;
   for (let count = 0; count <= occurrence; count++) index = text.indexOf(token, index + 1);
@@ -30,17 +26,21 @@ const applyEdits = (text, edits) => {
   return text;
 };
 
-liveSuite("ide-clangd official server", () => {
-  let main, adapter, client, root, uri, text, originalTimeout;
-  beforeAll(() => {
+describe("ide-clangd official server", () => {
+  let executable, main, adapter, client, root, uri, text, originalTimeout;
+  beforeAll(async () => {
     originalTimeout = jasmine.DEFAULT_TIMEOUT_INTERVAL;
     // Initialization may use 30s, followed by the first document parse.
     jasmine.DEFAULT_TIMEOUT_INTERVAL = 45000;
+    executable = process.env.CLANGD_PATH || (await findOnPath("clangd"));
+    if (process.env.REQUIRE_CLANGD && !executable)
+      throw new Error("CLANGD_PATH is required for the live server suite.");
   });
   afterAll(() => {
     jasmine.DEFAULT_TIMEOUT_INTERVAL = originalTimeout;
   });
   beforeEach(async () => {
+    if (!executable) pending("clangd is unavailable");
     jasmine.useRealClock();
     root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), "ide-clangd-live-"));
     main = (await lumine.packages.activatePackage("ide-clangd")).mainModule;
@@ -69,6 +69,7 @@ liveSuite("ide-clangd official server", () => {
     await client.open(uri, "cpp", text);
   });
   afterEach(async () => {
+    if (!executable) return;
     await client?.stop();
     await lumine.packages.deactivatePackage("ide-clangd");
     if (!root.startsWith(path.join(fs.realpathSync.native(os.tmpdir()), "ide-clangd-live-")))
