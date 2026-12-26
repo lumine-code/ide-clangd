@@ -39,19 +39,19 @@ liveSuite("ide-clangd through the real ide service", () => {
     (options ? scoped : changed).add(key);
     lumine.config.set(`ide-clangd.${key}`, value, options);
   };
-  const waitFor = async (check, label) => {
-    const deadline = Date.now() + 60000;
-    while (Date.now() < deadline) {
-      try {
-        const value = await check();
-        if (value) return value;
-      } catch (error) {
-        if (![-32801, -32802].includes(error.code)) throw error;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    throw new Error(`${label} timed out: ${JSON.stringify(service.getLog("ide-clangd"))}`);
-  };
+  const waitFor = (check, label) =>
+    globalThis.conditionPromise(
+      async () => {
+        try {
+          return await check();
+        } catch (error) {
+          if (![-32801, -32802].includes(error.code)) throw error;
+          return false;
+        }
+      },
+      () => label + ": " + JSON.stringify(service.getLog("ide-clangd")),
+      60000,
+    );
   const requestAt = (method, token, occurrence = 0, extra = {}) =>
     session.request(method, {
       textDocument: { uri },

@@ -1,6 +1,5 @@
 const { describe, beforeEach, mock, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const specDirectory = require("node:path").resolve(__dirname, "../../spec");
 const { resolver, serverContext, installContext } = require("../../spec/helpers/server-resolver");
 const fs = require("fs");
@@ -142,23 +141,11 @@ describe("ide-clangd adapter", () => {
         );
         assert.equal(result.binary, path.relative(root, binary));
         assert.equal(fs.existsSync(header), true);
-        assert.ok(
-          api.downloadFile.mock.calls.some((call) =>
-            isDeepStrictEqual(call.arguments, [
-              asset.url,
-              root,
-              {
-                type: "zip",
-                digest: asset.digest,
-              },
-            ]),
-          ),
-        );
-        assert.ok(
-          api.makeFileExecutable.mock.calls.some((call) =>
-            isDeepStrictEqual(call.arguments, [binary]),
-          ),
-        );
+        globalThis.assertCalledWith(api.downloadFile, asset.url, root, {
+          type: "zip",
+          digest: asset.digest,
+        });
+        globalThis.assertCalledWith(api.makeFileExecutable, binary);
       } finally {
         if (root.startsWith(path.join(os.tmpdir(), "ide-clangd-install-")))
           fs.rmSync(root, { recursive: true, force: true });
