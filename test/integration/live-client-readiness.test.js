@@ -10,12 +10,7 @@ const fakeConnection = () => {
       return { dispose: () => handlers.delete(method) };
     },
     sendNotification: mock.fn(async () => {}),
-    sendRequest: mock.fn(
-      (
-        (value) => () =>
-          value
-      )(new Promise(() => {})),
-    ),
+    sendRequest: mock.fn(globalThis.mockResult.value(new Promise(() => {}))),
   };
   return {
     connection,
