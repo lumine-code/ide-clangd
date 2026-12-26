@@ -35,7 +35,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      LUMINE_JASMINE_REPORTER: list
       CLANGD_VERSION: 23.1.0
       CLANGD_SHA256: e53b1a96196095faedb7642cf64964f7fb9ad4a0c1f00dd2c172a3d9dcbafdfd
       REQUIRE_CLANGD: "1"
@@ -93,7 +92,7 @@ jobs:
           ln -s "$GITHUB_WORKSPACE/lumine/node_modules/language-c" "$RUNNER_TEMP/ide-clangd-home/packages/language-c"
           echo "LUMINE_HOME=$RUNNER_TEMP/ide-clangd-home" >> "$GITHUB_ENV"
           echo "LUMINE_TEST_PACKAGES=ide language-c" >> "$GITHUB_ENV"
-      - name: Run the Jasmine suite
+      - name: Run the editor integration tests
         working-directory: lumine
         timeout-minutes: 20
-        run: xvfb-run --auto-servernum npm start -- --test ../ide-clangd/spec
+        run: xvfb-run --auto-servernum node script/test-renderer.js ../ide-clangd/test/integration

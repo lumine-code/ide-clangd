@@ -1,4 +1,6 @@
-const { LiveLspClient } = require("./helpers/live-lsp-client");
+const { mock, describe, beforeEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { LiveLspClient } = require("../../spec/helpers/live-lsp-client");
 
 const fakeConnection = () => {
   const handlers = new Map();
@@ -7,8 +9,13 @@ const fakeConnection = () => {
       handlers.set(method, handler);
       return { dispose: () => handlers.delete(method) };
     },
-    sendNotification: jasmine.createSpy("sendNotification").and.resolveTo(),
-    sendRequest: jasmine.createSpy("sendRequest").and.returnValue(new Promise(() => {})),
+    sendNotification: mock.fn(async () => {}),
+    sendRequest: mock.fn(
+      (
+        (value) => () =>
+          value
+      )(new Promise(() => {})),
+    ),
   };
   return {
     connection,
@@ -29,7 +36,6 @@ describe("clangd initial document readiness", () => {
     client.connection = fake.connection;
     client.startupDeadline = Date.now() + 30000;
   });
-  afterEach(() => jasmine.useRealClock());
 
   it("requires this document's idle notification after didOpen", async () => {
     client.notifications.push({ method, params: { uri, state: "idle" } });
@@ -39,61 +45,63 @@ describe("clangd initial document readiness", () => {
     fake.emit(method, { uri: "file:///fixture/other.cpp", state: "idle" });
     fake.emit(method, { uri, state: "parsing main file" });
     await Promise.resolve();
-    expect(ready).toBe(false);
-    expect(fake.connection.sendNotification.calls.count()).toBe(1);
-    expect(fake.connection.sendNotification.calls.mostRecent().args[0]).toBe(
+    assert.equal(ready, false);
+    assert.equal(fake.connection.sendNotification.mock.callCount(), 1);
+    assert.equal(
+      fake.connection.sendNotification.mock.calls.at(-1).arguments[0],
       "textDocument/didOpen",
     );
     fake.emit(method, { uri, state: "idle" });
     await pending;
-    expect(ready).toBe(true);
-    expect(fake.handlers.size).toBe(0);
+    assert.equal(ready, true);
+    assert.equal(fake.handlers.size, 0);
   });
 
   it("subscribes before sending didOpen so an immediate acknowledgement is retained", async () => {
-    fake.connection.sendNotification.and.callFake(() => {
-      expect(fake.handlers.has(method)).toBe(true);
+    fake.connection.sendNotification.mock.mockImplementation(() => {
+      assert.equal(fake.handlers.has(method), true);
       fake.emit(method, { uri, state: "idle" });
       return Promise.resolve();
     });
     await client.open(uri, "cpp", "int main() {}");
-    expect(fake.handlers.size).toBe(0);
+    assert.equal(fake.handlers.size, 0);
   });
 
   it("does not reuse readiness from a previous connection generation", async () => {
     const previous = client.open(uri, "cpp", "int main() {}");
-    const rejected = expectAsync(previous).toBeRejectedWithError(/connection changed/);
+    const rejected = assert.rejects(previous, { message: /connection changed/ });
     const next = fakeConnection();
     client.connection = next.connection;
     let ready = false;
     const pending = client.open(uri, "cpp", "int main() {}").then(() => (ready = true));
     fake.emit(method, { uri, state: "idle" });
     await rejected;
-    expect(ready).toBe(false);
+    assert.equal(ready, false);
     next.emit(method, { uri, state: "idle" });
     await pending;
-    expect(ready).toBe(true);
+    assert.equal(ready, true);
   });
 
-  it("uses only the remaining startup budget and keeps ordinary requests at 10 seconds", async () => {
+  it("uses only the remaining startup budget and keeps ordinary requests at 10 seconds", async (t) => {
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
     client.startupDeadline = Date.now() + 1000;
-    const startup = expectAsync(client.open(uri, "cpp", "int main() {}")).toBeRejectedWithError(
-      /timed out after 1000ms/,
-    );
-    advanceClock(1000);
+    const startup = assert.rejects(client.open(uri, "cpp", "int main() {}"), {
+      message: /timed out after 1000ms/,
+    });
+    t.mock.timers.tick(1000);
     await startup;
-    expect(fake.handlers.size).toBe(0);
+    assert.equal(fake.handlers.size, 0);
     let failed = false;
     const request = client.request("textDocument/definition", {}).catch((error) => {
       failed = true;
-      expect(error.message).toContain("timed out after 10000ms");
+      assert.ok(error.message.includes("timed out after 10000ms"));
     });
-    advanceClock(9999);
+    t.mock.timers.tick(9999);
     await Promise.resolve();
-    expect(failed).toBe(false);
-    advanceClock(1);
+    assert.equal(failed, false);
+    t.mock.timers.tick(1);
     await request;
-    expect(failed).toBe(true);
-    expect(fake.connection.sendRequest.calls.count()).toBe(1);
+    assert.equal(failed, true);
+    assert.equal(fake.connection.sendRequest.mock.callCount(), 1);
   });
 });

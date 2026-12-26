@@ -1,4 +1,8 @@
-const { resolver, serverContext, installContext } = require("./helpers/server-resolver");
+const { describe, beforeEach, mock, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
+const specDirectory = require("node:path").resolve(__dirname, "../../spec");
+const { resolver, serverContext, installContext } = require("../../spec/helpers/server-resolver");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -7,7 +11,7 @@ describe("ide-clangd adapter", () => {
   let main, adapter, registration;
   beforeEach(async () => {
     main = (await lumine.packages.activatePackage("ide-clangd")).mainModule;
-    registration = { dispose: jasmine.createSpy("dispose") };
+    registration = { dispose: mock.fn() };
     main.consumeIde({
       registerAdapter(value) {
         adapter = value;
@@ -22,15 +26,15 @@ describe("ide-clangd adapter", () => {
   });
 
   it("registers all four supported grammars and releases its service edge", () => {
-    expect(adapter.grammarScopes).toEqual([
+    assert.deepEqual(adapter.grammarScopes, [
       "source.c",
       "source.cpp",
       "source.objc",
       "source.objcpp",
     ]);
-    expect(adapter.languageIdForScope("source.cpp")).toBe("cpp");
-    expect(adapter.languageIdForScope("source.objcpp")).toBe("objective-cpp");
-    expect(main.consumeIde({ registerAdapter: () => registration })).toBe(registration);
+    assert.equal(adapter.languageIdForScope("source.cpp"), "cpp");
+    assert.equal(adapter.languageIdForScope("source.objcpp"), "objective-cpp");
+    assert.equal(main.consumeIde({ registerAdapter: () => registration }), registration);
   });
 
   it("passes compiler flags and resolves the compilation database against the project", async () => {
@@ -38,31 +42,31 @@ describe("ide-clangd adapter", () => {
     lumine.config.set("ide-clangd.arguments", ["--background-index", "--log=error"]);
     lumine.config.set("ide-clangd.compileCommandsPath", "build debug");
     lumine.config.set("ide-clangd.fallbackFlags", ["-std=c++20", "-Iinclude"]);
-    const launch = await adapter.resolveServer(serverContext({ rootPath: __dirname }));
-    expect(launch.command).toBe(process.execPath);
-    expect(launch.cwd).toBe(__dirname);
-    expect(launch.args).toEqual([
+    const launch = await adapter.resolveServer(serverContext({ rootPath: specDirectory }));
+    assert.equal(launch.command, process.execPath);
+    assert.equal(launch.cwd, specDirectory);
+    assert.deepEqual(launch.args, [
       "--background-index",
       "--log=error",
-      `--compile-commands-dir=${path.join(__dirname, "build debug")}`,
+      `--compile-commands-dir=${path.join(specDirectory, "build debug")}`,
     ]);
-    expect(adapter.getInitializationOptions().fallbackFlags).toEqual(["-std=c++20", "-Iinclude"]);
+    assert.deepEqual(adapter.getInitializationOptions().fallbackFlags, ["-std=c++20", "-Iinclude"]);
   });
 
   it("does not mutate the configured argument list", async () => {
     lumine.config.set("ide-clangd.serverPath", process.execPath);
     lumine.config.set("ide-clangd.compileCommandsPath", "build");
-    await adapter.resolveServer(serverContext({ rootPath: __dirname }));
-    await adapter.resolveServer(serverContext({ rootPath: __dirname }));
-    expect(lumine.config.get("ide-clangd.arguments")).toEqual([
+    await adapter.resolveServer(serverContext({ rootPath: specDirectory }));
+    await adapter.resolveServer(serverContext({ rootPath: specDirectory }));
+    assert.deepEqual(lumine.config.get("ide-clangd.arguments"), [
       "--background-index",
       "--clang-tidy",
     ]);
   });
 
-  it("reports a missing server through the hub", async () => {
-    spyOn(resolver, "select").and.resolveTo(null);
-    const reportMissingServer = jasmine.createSpy("missing");
+  it("reports a missing server through the hub", async (t) => {
+    t.mock.method(resolver, "select", async () => null);
+    const reportMissingServer = mock.fn();
     main.consumeIde({
       registerAdapter(value) {
         adapter = value;
@@ -70,30 +74,31 @@ describe("ide-clangd adapter", () => {
       },
       reportMissingServer,
     });
-    expect(await adapter.resolveServer(serverContext({ rootPath: __dirname }))).toBeNull();
-    const [id, options] = reportMissingServer.calls.mostRecent().args;
-    expect(id).toBe("ide-clangd");
-    expect(typeof options.description).toBe("string");
+    assert.equal(await adapter.resolveServer(serverContext({ rootPath: specDirectory })), null);
+    const [id, options] = reportMissingServer.mock.calls.at(-1).arguments;
+    assert.equal(id, "ide-clangd");
+    assert.equal(typeof options.description, "string");
   });
 
   it("selects only the official x64 archives", () => {
-    const server = require("../lib/server");
+    const server = require("../../lib/server");
     for (const [platform, system] of [
       ["win32", "windows"],
       ["linux", "linux"],
       ["darwin", "mac"],
     ]) {
-      expect(server.assetFor({ platform, arch: "x64", version: "23.1.0" })).toBe(
+      assert.equal(
+        server.assetFor({ platform, arch: "x64", version: "23.1.0" }),
         `clangd-${system}-23.1.0.zip`,
       );
-      expect(server.assetFor({ platform, arch: "arm64", version: "23.1.0" })).toBeNull();
+      assert.equal(server.assetFor({ platform, arch: "arm64", version: "23.1.0" }), null);
     }
-    expect(server.assetFor({ platform: "freebsd", arch: "x64", version: "23.1.0" })).toBeNull();
+    assert.equal(server.assetFor({ platform: "freebsd", arch: "x64", version: "23.1.0" }), null);
   });
 
   for (const platform of ["win32", "linux", "darwin"]) {
     it(`installs the verified ${platform}/x64 archive with its builtin-header directory`, async () => {
-      const server = require("../lib/server");
+      const server = require("../../lib/server");
       const root = fs.mkdtempSync(path.join(os.tmpdir(), "ide-clangd-install-"));
       try {
         const binary = path.join(
@@ -117,15 +122,15 @@ describe("ide-clangd adapter", () => {
           digest: "sha256:abc",
         };
         const api = {
-          setServerInstallationStatus: jasmine.createSpy("status"),
+          setServerInstallationStatus: mock.fn(),
           latestGithubRelease: async () => ({ version: "23.1.0", assets: [asset] }),
-          downloadFile: jasmine.createSpy("download").and.callFake(async () => {
+          downloadFile: mock.fn(async () => {
             fs.mkdirSync(path.dirname(binary), { recursive: true });
             fs.writeFileSync(binary, "binary");
             fs.mkdirSync(path.dirname(header), { recursive: true });
             fs.writeFileSync(header, "header");
           }),
-          makeFileExecutable: jasmine.createSpy("executable").and.resolveTo(),
+          makeFileExecutable: mock.fn(async () => {}),
         };
         const result = await server.installServer(
           installContext({
@@ -135,13 +140,25 @@ describe("ide-clangd adapter", () => {
             arch: "x64",
           }),
         );
-        expect(result.binary).toBe(path.relative(root, binary));
-        expect(fs.existsSync(header)).toBe(true);
-        expect(api.downloadFile).toHaveBeenCalledWith(asset.url, root, {
-          type: "zip",
-          digest: asset.digest,
-        });
-        expect(api.makeFileExecutable).toHaveBeenCalledWith(binary);
+        assert.equal(result.binary, path.relative(root, binary));
+        assert.equal(fs.existsSync(header), true);
+        assert.ok(
+          api.downloadFile.mock.calls.some((call) =>
+            isDeepStrictEqual(call.arguments, [
+              asset.url,
+              root,
+              {
+                type: "zip",
+                digest: asset.digest,
+              },
+            ]),
+          ),
+        );
+        assert.ok(
+          api.makeFileExecutable.mock.calls.some((call) =>
+            isDeepStrictEqual(call.arguments, [binary]),
+          ),
+        );
       } finally {
         if (root.startsWith(path.join(os.tmpdir(), "ide-clangd-install-")))
           fs.rmSync(root, { recursive: true, force: true });
@@ -150,25 +167,26 @@ describe("ide-clangd adapter", () => {
   }
 
   it("refuses an unsupported architecture before downloading", async () => {
-    const server = require("../lib/server");
+    const server = require("../../lib/server");
     const api = {
       setServerInstallationStatus() {},
       latestGithubRelease: async () => ({
         version: "23.1.0",
         assets: [{ name: "clangd-mac-23.1.0.zip", digest: "sha256:abc" }],
       }),
-      downloadFile: jasmine.createSpy("download"),
+      downloadFile: mock.fn(),
     };
-    await expectAsync(
+    await assert.rejects(
       server.installServer(
-        installContext({ storagePath: __dirname, api, platform: "darwin", arch: "arm64" }),
+        installContext({ storagePath: specDirectory, api, platform: "darwin", arch: "arm64" }),
       ),
-    ).toBeRejectedWithError(/No clangd release is available for darwin\/arm64/);
-    expect(api.downloadFile).not.toHaveBeenCalled();
+      { message: /No clangd release is available for darwin\/arm64/ },
+    );
+    assert.equal(api.downloadFile.mock.callCount(), 0);
   });
 
   it("refuses a release without a checksum before downloading", async () => {
-    const server = require("../lib/server");
+    const server = require("../../lib/server");
     const api = {
       setServerInstallationStatus() {},
       latestGithubRelease: async () => ({
@@ -184,20 +202,21 @@ describe("ide-clangd adapter", () => {
           },
         ],
       }),
-      downloadFile: jasmine.createSpy("download"),
+      downloadFile: mock.fn(),
     };
-    await expectAsync(
+    await assert.rejects(
       server.installServer(
-        installContext({ storagePath: __dirname, api, platform: "linux", arch: "x64" }),
+        installContext({ storagePath: specDirectory, api, platform: "linux", arch: "x64" }),
       ),
-    ).toBeRejectedWithError(/checksum/);
-    expect(api.downloadFile).not.toHaveBeenCalled();
+      { message: /checksum/ },
+    );
+    assert.equal(api.downloadFile.mock.callCount(), 0);
   });
 
   it("exposes every verified feature without unsupported code lenses", () => {
-    const manifest = require("../package.json");
-    expect(manifest.configSchema.features.properties.codeLens).toBeUndefined();
-    expect(manifest.configSchema.features.properties.typeHierarchy).toBeDefined();
-    expect(main.provideBackgroundTips().packageName).toBe(manifest.name);
+    const manifest = require("../../package.json");
+    assert.equal(manifest.configSchema.features.properties.codeLens, undefined);
+    assert.notEqual(manifest.configSchema.features.properties.typeHierarchy, undefined);
+    assert.equal(main.provideBackgroundTips().packageName, manifest.name);
   });
 });
